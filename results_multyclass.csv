@@ -1,4 +1,0 @@
-model,method,n,accuracy,recall_macro,recall_weighted,recall_decision,recall_extractors,recall_encoders,recall_greenplum,recall_dataquality,recall_offtopic,topk,th_score,recall_at_k,avg_t,th_noul,gate,fused_min
-d3:2b-gpu-4k,score_topk,50,0.98,0.9791666666666666,0.98,1.0,0.875,1.0,1.0,1.0,1.0,1.0,1.0,0.9777777777777777,12.584912236855955,,,
-d3:2b-gpu-4k,noul_th,50,0.98,0.9791666666666666,0.98,1.0,0.875,1.0,1.0,1.0,1.0,,,,12.584912236855955,0.2,,
-d3:2b-gpu-4k,fusion_gate,50,0.98,0.9791666666666666,0.98,1.0,0.875,1.0,1.0,1.0,1.0,,,,12.584912236855955,,0.2,0.15
