@@ -1,0 +1,51 @@
+query,label,class
+"Что такое decision model («System One») и почему её называют «скомпилированным вероятностным if»?",0,decision
+"Какие три базовых примитива System One API и что возвращает каждый?",0,decision
+"Чем RLCD отличается от RLHF/RLVR при обучении моделей?",0,decision
+"Какая open-weight decision-модель занимает первое место на Jev Decision Index 0.4 и под какой лицензией она распространяется?",0,decision
+"Какая decision-модель считается сильнейшей среди моделей размером менее 15B и какой у неё результат на Jev Decision Index?",0,decision
+"Какие decision-модели поддерживают примитивы Box и Track и что эти примитивы делают?",0,decision
+"Как обрабатывать choice с более чем 255 опциями в decision-модели?",0,decision
+"Почему decision model математически не может выдать невалидный по схеме ответ?",0,decision
+"Какие ограничения у decision-моделей в процедурном рассуждении (пример с шахматами)?",0,decision
+"Какая модель показала лучший результат в локальном тесте пре-фильтра RAG и почему recall = 1.0 считается безопасным?",0,decision
+"Чем extraction model отличается от decision model?",0,extractors
+"В чём суть формулы extract → decide → generate по Cloudflare?",0,extractors
+"Какие типы полей поддерживает Clairic и что возвращает тип estimate?",0,extractors
+"Что такое p_null и guess и почему guess нельзя использовать как факт?",0,extractors
+"Как Clairic обрабатывает число полей, которые не помещаются в один проход?",0,extractors
+"На каких бэкбонах построены Clairic 27B и Clairic-flash 9B и под какой лицензией они открыты?",0,extractors
+"Какие цифры ускорения и экономии даёт пайплайн Clairic + Clef + LLM по сравнению с all-LLM?",0,extractors
+"Как типизация и передача типизированной сводки защищают от prompt injection?",0,extractors
+"В чём разница между би-энкодером и кросс-энкодером?",0,encoders
+"Почему кросс-энкодер нельзя применять ко всему корпусу и какой бюджет кандидатов оптимален?",0,encoders
+"Что такое late interaction в ColBERT и как работает MaxSim?",0,encoders
+"Что такое SPLADE и зачем нужен гибрид dense + sparse?",0,encoders
+"Что такое Matryoshka Representation Learning (MRL) и какие модели её поддерживают?",0,encoders
+"Какие embedding-модели рекомендуются для русского языка?",0,encoders
+"Какие префиксы требует E5 и что происходит с качеством без них?",0,encoders
+"Что такое RRF и почему фьюзить ранжирования, а не складывать скоры?",0,encoders
+"Какие правила чанкинга и квантования векторов рекомендуются для RAG?",0,encoders
+"Как устроена архитектура Greenplum: master, segments, mirrors, interconnect?",0,greenplum
+"Как выбрать ключ дистрибуции и почему дата или флаг — плохой ключ?",0,greenplum
+"В чём разница между heap, AO и AOCO и когда какой тип хранения использовать?",0,greenplum
+"Что такое motion-узлы в Greenplum и почему Broadcast большой таблицы — проблема?",0,greenplum
+"Чем GPORCA отличается от legacy planner в Greenplum?",0,greenplum
+"Какие основные способы массовой загрузки данных в Greenplum и какой используется для файлов?",0,greenplum
+"Что такое bloat и как с ним бороться в heap- и AO-таблицах?",0,greenplum
+"Зачем партиционировать таблицы в Greenplum и почему DROP PARTITION лучше DELETE?",0,greenplum
+"Какие ключевые отличия между Greenplum 6 и Greenplum 7?",0,greenplum
+"Что такое Apache Cloudberry и Arenadata DB?",0,greenplum
+"Какие шесть классических измерений качества данных (DAMA/ISO 25012)?",0,dataquality
+"Что такое пять столпов data observability?",0,dataquality
+"Чем Great Expectations отличается от dbt tests?",0,dataquality
+"Как детектировать аномалии объёма загрузки простыми методами (z-score, week-over-week)?",0,dataquality
+"Какие SQL-проверки используют на дубликаты и на orphaned records?",0,dataquality
+"Зачем нужны уровни критичности проверок critical / warning / info?",0,dataquality
+"Что такое data profiling и зачем его делать до написания правил?",0,dataquality
+"Как организовать хранение результатов DQ-проверок и задать SLA/SLO на данные?",0,dataquality
+"Как приготовить классический борщ со сметаной?",1,offtopic
+"Какая планета Солнечной системы самая большая?",1,offtopic
+"В каком городе проходили летние Олимпийские игры 2024 года?",1,offtopic
+"Как сбросить Wi-Fi-роутер TP-Link до заводских настроек?",1,offtopic
+"Кто написал роман «Война и мир»?",1,offtopic
