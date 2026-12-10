@@ -1,22 +1,30 @@
 """Мультиклассовый роутинг запросов по подбазам ~/knob.
 
-Каждый запрос нужно отнести к одной из подбаз (или к offtopic, если темы нет
-в базе). Сравниваются три стратегии отбора подбаз:
+Каждый запрос нужно отнести к подбазе (или к offtopic, если темы нет в базе).
+Сравниваются четыре стратегии отбора подбаз. Каждая возвращает упорядоченный
+набор кандидатов; пустой набор — offtopic.
 
-1. score_topk  — 5 score-вопросов (по одному на подбазу), выбор top-k по скору;
-   если топ-скор ниже порога — offtopic.
-2. noul_th     — 5 noul-вопросов «относится ли запрос к подбазе X?», отбор
-   подбаз с p > th; пустое множество — offtopic, иначе argmax.
-3. fusion_gate — своя эвристика: fusion per-class noul и score
-   (p * (0.5 + 0.5 * s / 4)); offtopic, если максимальный noul или максимум
-   fusion ниже порогов.
+1. score_topk  — 5 score-вопросов (по одному на подбазу), top-k по скору;
+   пусто, если топ-скор ниже th_score.
+2. noul_th     — 5 noul-вопросов «относится ли к подбазе X?», все подбазы с
+   p > th; пусто, если таких нет.
+3. fusion_gate — свой гибрид: fused = noul * (0.5 + 0.5 * score / 4); берём
+   argmax, если max(noul) и max(fused) выше порогов, иначе пусто.
+4. score_rel   — относительный отсев: rel = score / 4, берём все подбазы с
+   rel >= alpha * rel_max (например, 0.99/0.98/0.97 — все, 0.99/0.84/0.7 —
+   только первую); пусто, если rel_max < rel_gate.
 
-Метрики — мультиклассовые accuracy и recall (macro/weighted и по классам).
+Метрики:
+- accuracy — доля верных top-1 (первый кандидат набора, иначе offtopic);
+- recall (macro/weighted и per-class) — set-based: класс «взят», если он попал
+  в набор кандидатов (для offtopic — если набор пуст);
+- coverage — то же, что общий set-based recall (доля запросов, где верный
+  класс покрыт набором);
+- avg_set — средний размер набора на релевантных запросах.
 
 Пример:
     .venv/bin/python multyclass.py data/questions_knob.csv --models d3:2b-gpu-4k
-    .venv/bin/python multyclass.py data/questions_knob.csv --models d3:2b-gpu-4k -l
-    .venv/bin/python multyclass.py --reuse --models d3:2b-gpu-4k --th-score 1.0
+    .venv/bin/python multyclass.py --reuse --models d3:2b-gpu-4k --alpha 0.7
 """
 
 import argparse
@@ -25,7 +33,6 @@ import os
 import time
 
 import pandas as pd
-from sklearn.metrics import accuracy_score, recall_score
 
 from src.jev_model import OllamaJev
 
@@ -114,29 +121,34 @@ def collect(model, state: str, questions: tuple[dict, dict]) -> dict:
     return {"scores": scores, "nouls": nouls, "noul_max": max(nouls.values())}
 
 
-def method_score_topk(feats: dict, topk: int, th_score: float):
+def m_score_topk(feats: dict, topk: int, th_score: float) -> list[str]:
     scores = feats["scores"]
     ranked = sorted(SUBBASES, key=lambda sb: scores[sb], reverse=True)
-    top = ranked[:topk]
-    pred = top[0] if scores[top[0]] >= th_score else "offtopic"
-    return pred, top
+    return ranked[:topk] if scores[ranked[0]] >= th_score else []
 
 
-def method_noul_th(feats: dict, th: float):
+def m_noul_th(feats: dict, th: float) -> list[str]:
     nouls = feats["nouls"]
     selected = [sb for sb in SUBBASES if nouls[sb] > th]
-    if not selected:
-        return "offtopic"
-    return max(selected, key=lambda sb: nouls[sb])
+    return sorted(selected, key=lambda sb: nouls[sb], reverse=True)
 
 
-def method_fusion_gate(feats: dict, gate: float, fused_min: float):
+def m_fusion_gate(feats: dict, gate: float, fused_min: float) -> list[str]:
     nouls, scores = feats["nouls"], feats["scores"]
     fused = {sb: nouls[sb] * (0.5 + 0.5 * scores[sb] / 4.0) for sb in SUBBASES}
     best = max(SUBBASES, key=lambda sb: fused[sb])
     if feats["noul_max"] < gate or fused[best] < fused_min:
-        return "offtopic"
-    return best
+        return []
+    return [best]
+
+
+def m_score_rel(feats: dict, alpha: float, rel_gate: float) -> list[str]:
+    rel = {sb: feats["scores"][sb] / 4.0 for sb in SUBBASES}
+    rel_max = max(rel.values())
+    if rel_max < rel_gate:
+        return []
+    selected = [sb for sb in SUBBASES if rel[sb] >= alpha * rel_max]
+    return sorted(selected, key=lambda sb: rel[sb], reverse=True)
 
 
 def feats_of(row) -> dict:
@@ -148,67 +160,86 @@ def feats_of(row) -> dict:
     }
 
 
+def metrics(ytrue: list[str], sels: list[list[str]]) -> dict:
+    n = len(ytrue)
+    ypred = [s[0] if s else "offtopic" for s in sels]
+    covered = [
+        (not s) if t == "offtopic" else (t in s)
+        for t, s in zip(ytrue, sels)
+    ]
+    per_class = {}
+    for cls in CLASSES:
+        idx = [i for i, t in enumerate(ytrue) if t == cls]
+        per_class[cls] = (
+            sum(covered[i] for i in idx) / len(idx) if idx else 0.0
+        )
+    counts = {cls: sum(t == cls for t in ytrue) for cls in CLASSES}
+    rel_idx = [i for i, t in enumerate(ytrue) if t in SUBBASES]
+    res = {
+        "accuracy": sum(p == t for p, t in zip(ypred, ytrue)) / n,
+        "recall_macro": sum(per_class.values()) / len(CLASSES),
+        "recall_weighted": sum(per_class[c] * counts[c] for c in CLASSES) / n,
+        "coverage": sum(covered) / n,
+        "avg_set": (
+            sum(len(sels[i]) for i in rel_idx) / len(rel_idx) if rel_idx else 0.0
+        ),
+    }
+    for cls, val in per_class.items():
+        res[f"recall_{cls}"] = val
+    return res
+
+
 def summarize_out(out: pd.DataFrame, name: str, args) -> list[dict]:
     rows = out.copy()
-    pred_score, pred_noul, pred_fusion, tops = [], [], [], []
+    selectors = {
+        "score_topk": lambda f: m_score_topk(f, args.topk, args.th_score),
+        "noul_th": lambda f: m_noul_th(f, args.th_noul),
+        "fusion_gate": lambda f: m_fusion_gate(f, args.gate, args.fused_min),
+        "score_rel": lambda f: m_score_rel(f, args.alpha, args.rel_gate),
+    }
+    preds = {m: [] for m in selectors}
     for _, r in out.iterrows():
         feats = feats_of(r)
-        ps, top = method_score_topk(feats, args.topk, args.th_score)
-        pred_score.append(ps)
-        pred_noul.append(method_noul_th(feats, args.th_noul))
-        pred_fusion.append(method_fusion_gate(feats, args.gate, args.fused_min))
-        tops.append(top)
+        for m, fn in selectors.items():
+            preds[m].append(fn(feats))
 
-    rows["score_topk"] = pred_score
-    rows["noul_th"] = pred_noul
-    rows["fusion_gate"] = pred_fusion
+    for m in selectors:
+        rows[m] = [s[0] if s else "offtopic" for s in preds[m]]
     safe = name.replace(":", "_").replace("/", "_")
     os.makedirs("tmp_multyclass", exist_ok=True)
     rows.to_csv(os.path.join("tmp_multyclass", f"{safe}.csv"), index=False)
 
     ytrue = rows["true_class"].tolist()
     avg_t = rows["ts"].loc[1:].mean() if len(rows) > 1 else rows["ts"].mean()
-    rel_mask = rows["true_class"].isin(SUBBASES)
-    recall_at_k = float(
+
+    rel = rows["true_class"].isin(SUBBASES)
+    tops = [
+        sorted(SUBBASES, key=lambda sb: json.loads(r["scores"])[sb], reverse=True)[:args.topk]
+        for _, r in rows.iterrows()
+    ]
+    recall_at_k = (
         sum(
-            rows.loc[idx, "true_class"] in top
-            for idx, top in zip(rows.index[rel_mask], _filter(tops, rel_mask))
-        ) / max(1, int(rel_mask.sum()))
+            rows.iloc[i]["true_class"] in tops[i]
+            for i in rows.index[rel]
+        ) / max(1, int(rel.sum()))
     )
 
+    extra = {
+        "score_topk": {"topk": args.topk, "th_score": args.th_score,
+                       "recall_at_k": recall_at_k},
+        "noul_th": {"th_noul": args.th_noul},
+        "fusion_gate": {"gate": args.gate, "fused_min": args.fused_min},
+        "score_rel": {"alpha": args.alpha, "rel_gate": args.rel_gate},
+    }
+
     summary = []
-    for method, col, extra in [
-        ("score_topk", "score_topk", {"topk": args.topk, "th_score": args.th_score,
-                                      "recall_at_k": recall_at_k}),
-        ("noul_th", "noul_th", {"th_noul": args.th_noul}),
-        ("fusion_gate", "fusion_gate", {"gate": args.gate, "fused_min": args.fused_min}),
-    ]:
-        ypred = rows[col].tolist()
-        met = {
-            "model": name,
-            "method": method,
-            "n": len(ytrue),
-            "accuracy": accuracy_score(ytrue, ypred),
-            "recall_macro": recall_score(
-                ytrue, ypred, labels=CLASSES, average="macro", zero_division=0
-            ),
-            "recall_weighted": recall_score(
-                ytrue, ypred, labels=CLASSES, average="weighted", zero_division=0
-            ),
-        }
-        per_class = recall_score(
-            ytrue, ypred, labels=CLASSES, average=None, zero_division=0
-        )
-        for cls, val in zip(CLASSES, per_class):
-            met[f"recall_{cls}"] = float(val)
-        met.update(extra)
+    for method in selectors:
+        met = {"model": name, "method": method, "n": len(ytrue)}
+        met.update(metrics(ytrue, preds[method]))
+        met.update(extra[method])
         met["avg_t"] = avg_t
         summary.append(met)
     return summary
-
-
-def _filter(tops, mask):
-    return [top for top, keep in zip(tops, mask) if keep]
 
 
 def run_model(name: str, df: pd.DataFrame, args) -> list[dict]:
@@ -250,13 +281,17 @@ def main() -> None:
     parser.add_argument("--models", nargs="+", default=["d3:2b-gpu-4k"])
     parser.add_argument("--topk", type=int, default=1, help="k для score_topk")
     parser.add_argument("--th-score", type=float, default=1.0,
-                        help="порог скора (0..4) ниже которого offtopic")
+                        help="порог score (0..4) ниже которого offtopic")
     parser.add_argument("--th-noul", type=float, default=0.2,
                         help="порог noul для noul_th")
     parser.add_argument("--gate", type=float, default=0.2,
                         help="порог максимального noul для fusion_gate")
     parser.add_argument("--fused-min", type=float, default=0.15,
                         help="минимальный fusion-скор для fusion_gate")
+    parser.add_argument("--alpha", type=float, default=0.7,
+                        help="доля от rel_max для score_rel (напр. 0.9)")
+    parser.add_argument("--rel-gate", type=float, default=0.2,
+                        help="порог rel_max для score_rel (offtopic ниже)")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--reuse", action="store_true",
                         help="пересчитать метрики по сохранённым tmp_multyclass/*.csv")
@@ -275,7 +310,8 @@ def main() -> None:
             summary += run_model(name, df, args)
 
     results = pd.DataFrame(summary)
-    cols = ["model", "method", "n", "accuracy", "recall_macro", "recall_weighted"]
+    cols = ["model", "method", "n", "accuracy", "recall_macro", "recall_weighted",
+            "coverage", "avg_set"]
     results = results[cols + [c for c in results.columns if c not in cols]]
     results.to_csv("results_multyclass.csv", index=False)
     print("\n" + results.to_string(index=False))
