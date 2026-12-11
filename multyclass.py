@@ -210,7 +210,7 @@ def summarize_out(out: pd.DataFrame, name: str, args) -> list[dict]:
     rows.to_csv(os.path.join("tmp_multyclass", f"{safe}.csv"), index=False)
 
     ytrue = rows["true_class"].tolist()
-    avg_t = rows["ts"].loc[1:].mean() if len(rows) > 1 else rows["ts"].mean()
+    avg_t = rows["ts"].loc[1:].mean() if len(rows) > 1 else rows["ts"].loc[1:].mean()
 
     rel = rows["true_class"].isin(SUBBASES)
     tops = [
